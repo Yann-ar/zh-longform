@@ -10,11 +10,12 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 TEMPLATES = SKILL_DIR / 'templates'
-FOLDERS = ['01_选题', '02_调研', '03_写作/进行中', '05_待发表']
+FOLDERS = ['01_选题', '02_调研', '03_写作/进行中', '03_写作/参考', '05_待发表']
 FILES = {
     'AGENTS.md': '项目AGENTS.md',
     '01_选题/选题池.md': '选题池.md',
     '02_调研/资料索引.md': '资料索引.md',
+    '03_写作/参考/语气档案.md': '语气档案.md',
 }
 
 

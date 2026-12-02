@@ -13,7 +13,7 @@ class InitProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'writing'
             init_project.init(root)
-            for p in ['01_选题/选题池.md', '02_调研/资料索引.md', 'AGENTS.md']:
+            for p in ['01_选题/选题池.md', '02_调研/资料索引.md', '03_写作/参考/语气档案.md', 'AGENTS.md']:
                 self.assertTrue((root / p).is_file(), p)
             for p in ['03_写作/进行中', '05_待发表']:
                 self.assertTrue((root / p).is_dir(), p)

@@ -93,9 +93,8 @@ def parse_article_meta(path):
 
 def titles(root):
     title, _ = parse_article_meta(root / '文章.md')
-    xhs_file = root / '文章_小红书版.md'
-    xhs = parse_article_meta(xhs_file)[0] if xhs_file.is_file() else title
-    return title, xhs
+    # 2.0 起不再单独写小红书版文章，两张封面都用主文章标题。
+    return title, title
 
 
 def check_fresh(paths, replace):
@@ -145,21 +144,21 @@ Article context (never written in the image): {title}
 Scene and concrete action: {scene}
 Why this image belongs to the article: {relation}
 
-STYLE: match the attached STYLE SAMPLE closely; it is the approved look for every
-cover in this project:
+STYLE: use the attached STYLE SAMPLE for its slightly uneven graphite
+outlines, visible colored-pencil marks, and simply drawn figures:
 - {STYLE_SAMPLE}
-A detailed storybook pencil illustration: fine, slightly uneven graphite outlines;
-dense colored-pencil hatching that builds form, light and texture; muted,
-desaturated colors; soft natural light; a lived-in environment full of small
-hand-drawn detail such as foliage, wood grain, water, plaster, fabric and paper.
-People have natural proportions and calm, simply drawn faces.
-Not cartoonish: no big heads, no dot-only eyes, no thick black outlines, no flat
-saturated color fills, no vector look. Not photoreal, not an oil painting, not an
-antique engraving, no heavy paper texture or vignette.
+Build the scene with broad, clearly separated color areas so the main action
+reads at thumbnail size. Let pencil strokes show within those areas. Use closer
+hatching where it helps describe the hands, key objects, or the shape of the
+subject. Keep the rest of the scene quieter. Give people natural proportions
+and simple faces. Suggest the setting with a few recognizable shapes, and vary
+lighting and detail to suit the scene. Keep paper grain faint. Avoid
+photorealistic rendering, heavy outlines, and mechanically smooth edges.
 ''' + (('Palette references (color relationships only, NOT drawing style):\n' + '\n'.join(f'- {p}' for p in refs) + '\n') if refs else '') + f'''
-Palette: {name}, primary {primary}, accent {accent}, plus near-black and ivory,
-rendered as muted pencil tones like the style sample. Low to medium saturation;
-no neon and no single-color wash over the whole picture.
+Palette: {name}, primary {primary}, accent {accent}, with near-black and ivory
+as needed. Use the chosen palette for the color relationships. Keep the main
+color and accent distinct. Brighter color areas are welcome when they suit the
+palette and help the action read. Avoid a uniform tint or fluorescent glow.
 
 One clear action and a few objects the article actually mentions, with the main
 figure large in the frame. No generic symbols (gears, coins, globes, glowing dots,
@@ -423,7 +422,7 @@ def render(args):
 
 对照画风样板（`{STYLE_SAMPLE.name}`），打开两张成品、两张缩略图和公众号中心裁切。全部打勾、写下记录后，把结论改为「通过」。
 
-- [ ] 画风和画风样板同类：细铅笔线、密集彩铅排线、低饱和色、环境细节丰富、人物比例自然；不是卡通大头、粗黑描边、饱和平涂或矢量感，也没有缩成小贴图。
+- [ ] 铅笔轮廓、彩铅笔触和人物比例符合画风样板。色面分明，排线和背景细节有主次，主体动作清楚。
 - [ ] 整幅场景都在，主体没有被裁断。
 - [ ] 图中标题与对应正文逐字一致，断行自然，没有孤字或溢出。
 - [ ] 缩略图下标题可读，公众号中心裁切里主体可辨认。

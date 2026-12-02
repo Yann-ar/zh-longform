@@ -170,9 +170,7 @@ def main():
     article_text = article.read_text(encoding="utf-8-sig")
     h1 = re.search(r"^# (.+)$", article_text, re.M)
     article_title = h1[1].strip() if h1 else ""
-    xhs_file = args.article_dir / "文章_小红书版.md"
-    xhs_h1 = re.search(r"^# (.+)$", xhs_file.read_text(encoding="utf-8-sig"), re.M) if xhs_file.is_file() else None
-    xhs_title = xhs_h1[1].strip() if xhs_h1 else article_title
+    xhs_title = article_title   # 2.0 起不再单独写小红书版文章，两张封面都用主文章标题
     workflow_errors, notes = workflow_checks(root, article_title, xhs_title, args.files_only)
     errors.extend(workflow_errors)
     for error in errors:

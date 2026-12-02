@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""小红书轮播图生成工具（B 版式，2026-11-08）。
+"""小红书轮播图生成工具（B 版式）。
 
-读取文章目录下的 `小红书图片.md`，输出 1080 × 1440 的 PNG 到 `imgs/xhs/`。
-版式：一种纸色底，一种强调色。左上角章节号和短色条，底部系列名和页码。没有框、标签和装饰。
+默认出全文轮播图：主文章 `文章.md` 全文不删减，排成 1080 × 1440 的 PNG，输出到 `imgs/xhs-full/`。
+可选的精简版加 `--compact`：按 `小红书图片.md` 里切好的卡片输出到 `imgs/xhs/`。
 
-三种卡片，在 `小红书图片.md` 里用二级标题区分：
+`小红书图片.md` 的 frontmatter 写 series、palette、cover_focus，正文至少有一张封面卡：
   ## 封面：标题文字      下一行可写一句副标题
-封面卡默认在顶部放封面母稿插画 `imgs/cover-source/master.png`：
+封面卡默认在顶部放封面母稿插画 `imgs/cover-source/master.png`。
 标题和副标题各须一行排下，排不下就改短，比如标题只留核心短语，其余挪到副标题。
 `cover_art` 可另指插画，写 none 表示不放；`cover_focus` 调裁切焦点。
+精简版另外用两种卡片：
   ## 正文：小标题        下面写 1～3 段短文字，==文字== 会染成强调色
   ## 引语                下面第一段是原话，以 — 开头的一行是出处
 
 用法：
-  python3 generate_xhs_slides.py "05_待发表/<主题>"            # 出图
-  python3 generate_xhs_slides.py "05_待发表/<主题>" --check    # 只检查能否排下，不出图
-  python3 generate_xhs_slides.py "05_待发表/<主题>" --full     # 全文轮播图：文章_小红书版.md 全文不删减，输出到 imgs/xhs-full/
+  python3 generate_xhs_slides.py "05_待发表/<主题>" --check            # 看会出几张，不出图
+  python3 generate_xhs_slides.py "05_待发表/<主题>"                    # 全文轮播图，输出到 imgs/xhs-full/
+  python3 generate_xhs_slides.py "05_待发表/<主题>" --compact          # 精简版，输出到 imgs/xhs/
 
-全文轮播图的封面卡和精简版完全相同（取自 小红书图片.md 的封面卡和插画），之后按正文顺序连续排版：
-二级标题、段落、列表、引用、表格和正文配图都保留，段落排不下时接到下一张。
+全文版封面卡之后按正文顺序连续排版：二级标题、段落、列表、引用、表格、LaTeX 公式（转成纯文字）和正文配图都保留，
+段落排不下时接到下一张，正文里的封面图跳过，网址去掉。默认整篇排成一组，超过 18 张也不拆；要拆成几篇笔记时加 --split。
 """
 import argparse
 import os
@@ -141,7 +142,7 @@ def runs(text):
 
 def tokens(text):
     """断行单位：英文单词和数字不拆；外文人名中点两侧各最多 4 个汉字粘在一起，不在名字中间换行。"""
-    toks = re.findall(r'[A-Za-z0-9]+|.', text)
+    toks = re.findall(r"[A-Za-z0-9À-ɏ](?:[A-Za-z0-9À-ɏ'’\-]*[A-Za-z0-9À-ɏ])?|.", text)
     out, i = [], 0
     while i < len(toks):
         if toks[i] == '·' and out:
@@ -198,7 +199,18 @@ def wrap(text, fnt, width):
             move = prev[-1]
             if len(move[0]) == 1 and move[0] not in NO_LINE_START | NO_LINE_END and prev[-2][0] not in NO_LINE_END:
                 lines[-2], lines[-1] = prev[:-1], [move] + lines[-1]
-    return lines
+    # 英文换行处的空格不留在行首行尾
+    for i, ln in enumerate(lines):
+        while ln and not ln[0][0].strip():
+            ln.pop(0)
+        if ln:
+            ln[0] = (ln[0][0].lstrip(), ln[0][1])
+        while ln and not ln[-1][0].strip():
+            ln.pop()
+        if ln:
+            ln[-1] = (ln[-1][0].rstrip(), ln[-1][1])
+        lines[i] = ln
+    return [ln for ln in lines if ln]
 
 
 def draw_lines(d, lines, fnt, x, y, leading, color, accent):
@@ -371,28 +383,53 @@ FULL_QUOTE = (SONG_REGULAR, 40, 68)  # 引用段
 FULL_CAPTION = (HEI_REGULAR, 26, 40) # 配图说明
 PARA_GAP, HEAD_BEFORE, HEAD_AFTER = 30, 44, 26
 IMG_MAX_H = 600
-EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]')
+EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]')
 
 
 def inline_md(text):
     """去掉行内 Markdown，只保留 ==高亮==。"""
     text = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', text)
     text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', text)
+    text = re.sub(r'\s*[（(]?https?://[^\s）)]+[）)]?', '', text)   # 小红书不能出现外链，裸网址直接去掉
     text = re.sub(r'<br\s*/?>\s*(?=[（(])', '', text)
     text = re.sub(r'<br\s*/?>', '，', text)
     text = re.sub(r'\*\*(.+?)\*\*|__(.+?)__', lambda m: m[1] or m[2], text)
     text = re.sub(r'(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?!\*)', r'\1', text)
     text = re.sub(r'`([^`]+)`', r'\1', text)
+    text = re.sub(r'\\([\\`*_{}\[\]()#+\-.!"\'])', r'\1', text)   # Markdown 转义符不印出来
     return EMOJI.sub('', text).strip()     # 字体没有 emoji，去掉
 
 
+MATH_SYMBOLS = {r'\times': '×', r'\div': '÷', r'\cdot': '·', r'\neq': '≠', r'\leq': '≤', r'\geq': '≥',
+                r'\le': '≤', r'\ge': '≥', r'\approx': '≈', r'\pm': '±', r'\to': '→', r'\rightarrow': '→',
+                r'\quad': ' ', r'\qquad': ' ', r'\,': ' ', r'\;': ' ', r'\%': '%'}
+
+
+def math_plain(expr):
+    """LaTeX 公式转成纯文字：\\text{旧管} + \\text{新收} 印成「旧管 + 新收」，减号换成全角的 －。"""
+    expr = re.sub(r'\\(?:text|mathrm|textbf|mathbf|operatorname)\{([^{}]*)\}', r'\1', expr)
+    expr = re.sub(r'\\frac\{([^{}]*)\}\{([^{}]*)\}', r'\1 / \2', expr)
+    for k in sorted(MATH_SYMBOLS, key=len, reverse=True):
+        expr = expr.replace(k, MATH_SYMBOLS[k])
+    expr = re.sub(r'\\[a-zA-Z]+', '', expr).replace('{', '').replace('}', '')
+    expr = re.sub(r'(?<=\s)-(?=\s)', '－', expr)   # 冬青黑体没有 U+2212，用全角减号
+    return re.sub(r'\s+', ' ', expr).strip()
+
+
+def strip_math(text):
+    """$$…$$ 整段公式和含反斜杠的 $…$ 行内公式都换成纯文字，单独的美元符号不动。"""
+    text = re.sub(r'\$\$(.+?)\$\$', lambda m: math_plain(m[1]), text, flags=re.S)
+    return re.sub(r'(?<!\$)\$([^$\n]*\\[^$\n]*)\$(?!\$)', lambda m: math_plain(m[1]), text)
+
+
 def parse_article(path):
-    """把 文章_小红书版.md 拆成按顺序的块：('head', 文字) ('para', 文字) ('quote', 文字) ('image', 路径, 说明)。
+    """把主文章 文章.md 拆成按顺序的块：('head', 文字) ('para', 文字) ('quote', 文字) ('image', 路径, 说明)。
     跳过 frontmatter、一级标题、紧跟其后的斜体副标题、分隔线和注释，其余全部保留。"""
     text = Path(path).read_text(encoding='utf-8-sig')
     text = re.sub(r'\A---\s*\n.*?\n---\s*\n', '', text, flags=re.S)
     text = re.sub(r'%%.*?%%', '', text, flags=re.S)
     text = re.sub(r'<!--.*?-->', '', text, flags=re.S)
+    text = strip_math(text)
     blocks, after_h1 = [], False
     for chunk in re.split(r'\n\s*\n', text):
         lines = [ln.rstrip() for ln in chunk.strip().splitlines() if ln.strip()]
@@ -428,7 +465,7 @@ def parse_article(path):
             continue
         for ln in lines:
             img = re.fullmatch(r'!\[([^\]]*)\]\(([^)\s]+)[^)]*\)', ln.strip())
-            if img:
+            if img and not Path(img[2]).name.startswith('cover'):   # 封面图已在封面卡里，不再重复
                 blocks.append(('image', img[2], img[1].replace(' | ', '，')))
         lines = [ln for ln in lines if not re.fullmatch(r'!\[[^\]]*\]\([^)]*\)', ln.strip())]
         if not lines:
@@ -445,11 +482,11 @@ def parse_article(path):
     return [b for b in blocks if b[0] == 'image' or b[1]]
 
 
-def build_full(article_dir, check_only=False, replace=False):
+def build_full(article_dir, check_only=False, replace=False, no_split=True):
     root = Path(article_dir)
-    article = root / '文章_小红书版.md'
+    article = root / '文章.md'
     if not article.is_file():
-        raise ValueError(f'缺少 {article}；全文轮播图按小红书版正文排版')
+        raise ValueError(f'缺少 {article}；全文轮播图按主文章排版')
     cards, st = load_setup(root)
     covers = [c for c in cards if c['kind'] == 'cover']
     if not covers:
@@ -520,8 +557,8 @@ def build_full(article_dir, check_only=False, replace=False):
             y += PARA_GAP
     new_page()
 
-    # 超过 18 张时拆成几篇笔记，每篇开头放同一张封面卡，正文页尽量平均分。
-    parts = -(-len(pages) // (FULL_MAX - 1))
+    # 默认整篇排成一组，不管是否超过 18 张。加 --split 时才拆成几篇笔记，每篇开头放同一张封面卡，正文页尽量平均分。
+    parts = 1 if no_split else -(-len(pages) // (FULL_MAX - 1))
     size = -(-len(pages) // parts)
     groups = [pages[i:i+size] for i in range(0, len(pages), size)]
     if check_only:
@@ -562,9 +599,15 @@ def main():
     parser.add_argument('article_dir', type=Path)
     parser.add_argument('--check', action='store_true', help='只检查能否排下，不出图')
     parser.add_argument('--replace', action='store_true', help='覆盖已有的图片')
-    parser.add_argument('--full', action='store_true', help='全文轮播图：文章_小红书版.md 全文不删减，输出到 imgs/xhs-full/')
+    parser.add_argument('--full', action='store_true', help='全文轮播图（默认就是全文版，保留这个开关只为兼容 1.x 命令）')
+    parser.add_argument('--compact', action='store_true', help='精简版：按 小红书图片.md 切好的卡片输出到 imgs/xhs/')
+    parser.add_argument('--split', action='store_true', help='超过 18 张时拆成 第1篇/、第2篇/……（默认不拆，整篇输出到 imgs/xhs-full/）')
+    parser.add_argument('--no-split', action='store_true', help='默认就不拆，保留这个开关只为兼容旧命令')
     args = parser.parse_args()
-    (build_full if args.full else build)(args.article_dir, args.check, args.replace)
+    if args.compact:
+        build(args.article_dir, args.check, args.replace)
+    else:
+        build_full(args.article_dir, args.check, args.replace, no_split=not args.split)
 
 
 if __name__ == '__main__':

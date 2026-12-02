@@ -184,11 +184,11 @@ title: "测试"
         self.write(SAMPLE)
         (self.root/'imgs').mkdir(exist_ok=True)
         Image.new('RGB', (800, 600), (10, 200, 10)).save(self.root/'imgs/pic.png')
-        (self.root/'文章_小红书版.md').write_text(article, encoding='utf-8')
+        (self.root/'文章.md').write_text(article, encoding='utf-8')
 
     def test_full_article_parse_keeps_everything(self):
         self.full_setup(self.ARTICLE)
-        blocks = xhs.parse_article(self.root/'文章_小红书版.md')
+        blocks = xhs.parse_article(self.root/'文章.md')
         kinds = [b[0] for b in blocks]
         text = ''.join(b[1] for b in blocks if b[0] != 'image')
         self.assertEqual(kinds, ['para', 'head', 'para', 'image', 'quote', 'para', 'para', 'head', 'para'])
@@ -215,10 +215,32 @@ title: "测试"
         with Image.open(self.root/'imgs/xhs/01.png') as a, Image.open(self.root/'imgs/xhs-full/01.png') as b:
             self.assertEqual(a.crop((0, 0, 1080, 1300)).tobytes(), b.crop((0, 0, 1080, 1300)).tobytes())
 
-    def test_full_long_article_splits_into_notes_with_cover(self):
+    def test_full_long_article_stays_one_note_by_default(self):
         long = self.ARTICLE.replace('第一段正文', '很长的一段。' * 4000 + '第一段正文')
         self.full_setup(long)
         xhs.build_full(self.root)
+        out = self.root/'imgs/xhs-full'
+        self.assertFalse([p for p in out.iterdir() if p.is_dir()])
+        self.assertGreater(len(list(out.glob('*.png'))), 18)
+
+    def test_full_from_main_article_skips_cover_and_urls(self):
+        # 全文轮播图直接用主文章，正文里的封面图不重复，网址不能印进图片。
+        (self.root/'文章.md').write_text(
+            '---\ntitle: "标题"\n---\n\n# 标题\n\n![封面 | 原创插画](imgs/cover.png)\n\n正文一段。\n\n'
+            '## 参考来源\n\n- [作者《书名》](https://example.com/a)，2020 年。\n- 机构报告 https://example.org/b\n', encoding='utf-8')
+        blocks = xhs.parse_article(self.root/'文章.md')
+        self.assertNotIn('image', [b[0] for b in blocks])
+        text = ''.join(b[1] for b in blocks)
+        self.assertNotIn('http', text)
+        self.assertIn('作者《书名》，2020 年。', text)
+
+    def test_latex_becomes_plain_text(self):
+        self.assertEqual(xhs.math_plain(r'\text{旧管} + \text{新收} - \text{开除}'), '旧管 + 新收 － 开除')
+
+    def test_full_long_article_splits_into_notes_with_cover(self):
+        long = self.ARTICLE.replace('第一段正文', '很长的一段。' * 4000 + '第一段正文')
+        self.full_setup(long)
+        xhs.build_full(self.root, no_split=False)
         parts = sorted(p for p in (self.root/'imgs/xhs-full').iterdir() if p.is_dir())
         self.assertGreaterEqual(len(parts), 2)
         for part in parts:

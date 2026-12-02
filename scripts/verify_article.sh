@@ -44,14 +44,9 @@ check_single_article() {
         return 1
     fi
 
+    # 2.0 起不再单独写小红书版文章，正文检查一律针对主文章 文章.md。
     local article_file="${target_dir}/文章.md"
-    if [ "$XHS_MODE" -eq 1 ] && [ -f "${target_dir}/文章_小红书版.md" ]; then
-        article_file="${target_dir}/文章_小红书版.md"
-    fi
     local caption_file="${target_dir}/caption.md"
-    if [ "$XHS_MODE" -eq 1 ] && [ -f "${target_dir}/caption_小红书版.md" ]; then
-        caption_file="${target_dir}/caption_小红书版.md"
-    fi
     local review_file="${target_dir}/审读.md"
 
     echo -e "\n${BOLD}${CYAN}================================================================${NC}"
@@ -92,7 +87,7 @@ EOF
             fi
         done
         if [ "$pf_xhs" -eq 1 ]; then
-            for f in 文章_小红书版.md caption_小红书版.md; do
+            for f in caption_小红书版.md; do
                 if [ ! -f "${target_dir}/${f}" ]; then
                     echo -e "  ${RED}✗ [发布平台] 声明了 xhs，但缺少 ${f}${NC}"
                     dir_errors=$((dir_errors + 1))
@@ -393,16 +388,31 @@ EOF
     fi
 
     # 10. 小红书与国内多平台合规脱敏扫描 (基于《平台与封面.md》第三节)
-    local xhs_target="$article_file" xhs_strict=$XHS_MODE run_xhs=1
-    if [ "$pf_declared" -eq 1 ]; then
-        if [ "$pf_xhs" -eq 1 ]; then
-            xhs_strict=1
-            [ -f "${target_dir}/文章_小红书版.md" ] && xhs_target="${target_dir}/文章_小红书版.md"
-        elif [ "$XHS_MODE" -eq 0 ]; then
-            run_xhs=0
-            echo -e "  ${BLUE}ℹ [小红书] 未声明 xhs 平台，跳过脱敏扫描${NC}"
+    # 小红书不再有单独的文章版本。声明 xhs 时检查三处：轮播图文字 小红书图片.md、笔记文案 caption_小红书版.md
+    # 按严格模式；主文章 文章.md 会被全文轮播图原样印进图片，已出全文轮播图或用 --xhs 时也按严格模式，否则只提示。
+    local -a xhs_files=() xhs_stricts=() xhs_labels=() xhs_urls=()
+    local run_xhs=1
+    if [ "$pf_declared" -eq 1 ] && [ "$pf_xhs" -eq 0 ] && [ "$XHS_MODE" -eq 0 ]; then
+        run_xhs=0
+        echo -e "  ${BLUE}ℹ [小红书] 未声明 xhs 平台，跳过脱敏扫描${NC}"
+    elif [ "$pf_xhs" -eq 1 ] || [ "$XHS_MODE" -eq 1 ]; then
+        local main_strict=$XHS_MODE
+        if compgen -G "${target_dir}/imgs/xhs-full/*.png" > /dev/null || compgen -G "${target_dir}/imgs/xhs-full/*/*.png" > /dev/null; then
+            main_strict=1
         fi
+        xhs_files+=("$article_file"); xhs_stricts+=("$main_strict"); xhs_labels+=("主文章"); xhs_urls+=(0)
+        for f in 小红书图片.md caption_小红书版.md; do
+            if [ -f "${target_dir}/${f}" ]; then
+                xhs_files+=("${target_dir}/${f}"); xhs_stricts+=(1); xhs_labels+=("${f}"); xhs_urls+=(1)
+            fi
+        done
+    else
+        xhs_files+=("$article_file"); xhs_stricts+=(0); xhs_labels+=("正文"); xhs_urls+=(1)
     fi
+
+    local xi
+    for xi in "${!xhs_files[@]}"; do
+    local xhs_target="${xhs_files[$xi]}" xhs_strict="${xhs_stricts[$xi]}" xhs_label="${xhs_labels[$xi]}" xhs_check_url="${xhs_urls[$xi]}"
     local xhs_scan_res=""
     [ "$run_xhs" -eq 1 ] && xhs_scan_res=$(python3 - << 'EOF' "$xhs_target"
 import sys, re
@@ -505,35 +515,34 @@ EOF
         fi
     fi
 
-    if [ "$run_xhs" -eq 0 ]; then
-        :
-    elif [ "$sens_count" -gt 0 ]; then
+    if [ "$sens_count" -gt 0 ]; then
         if [ "$xhs_strict" -eq 1 ]; then
-            echo -e "  ${RED}✗ [小红书阻断] 命中 ${sens_count} 处国内平台机审红线词汇 (Ghost-ban 风险):${NC}"
+            echo -e "  ${RED}✗ [小红书阻断·${xhs_label}] 命中 ${sens_count} 处国内平台机审红线词汇 (Ghost-ban 风险):${NC}"
             dir_errors=$((dir_errors + sens_count))
         else
-            echo -e "  ${YELLOW}⚠ [小红书合规提示] 发现 ${sens_count} 处国内分发潜在敏感词 (发布至国内需脱敏):${NC}"
+            echo -e "  ${YELLOW}⚠ [小红书合规提示·${xhs_label}] 发现 ${sens_count} 处国内分发潜在敏感词（出全文轮播图前须处理）:${NC}"
             dir_warnings=$((dir_warnings + sens_count))
         fi
         echo "$xhs_scan_res" | grep '^SENSITIVE:' | while IFS=':' read -r _ line_no cat terms sugg; do
             echo -e "      第 ${line_no} 行 【${cat}】: 命中 \"${terms}\" -> ${sugg}"
         done
     else
-        echo -e "  ${GREEN}✓ [小红书脱敏] 正文未命中任何涉敏违法/迷信/丑闻词汇${NC}"
+        echo -e "  ${GREEN}✓ [小红书脱敏·${xhs_label}] 未命中涉敏词汇${NC}"
     fi
 
-    if [ "$run_xhs" -eq 0 ]; then
+    if [ "$xhs_check_url" -eq 0 ]; then
         :
     elif [ "$url_count" -gt 0 ]; then
         if [ "$xhs_strict" -eq 1 ]; then
-            echo -e "  ${RED}✗ [小红书阻断] 发现 ${url_count} 处外部超链接（小红书严禁外部跳转外链，会导致单向屏蔽）${NC}"
+            echo -e "  ${RED}✗ [小红书阻断·${xhs_label}] 发现 ${url_count} 处外部超链接（小红书严禁外部跳转外链，会导致单向屏蔽）${NC}"
             dir_errors=$((dir_errors + 1))
         else
-            echo -e "  ${BLUE}ℹ [小红书提示] 正文包含 ${url_count} 处外部超链接（若同步国内平台，请转为纯文本书名/机构引用）${NC}"
+            echo -e "  ${BLUE}ℹ [小红书提示·${xhs_label}] 包含 ${url_count} 处外部超链接（若同步国内平台，请转为纯文本书名/机构引用）${NC}"
         fi
     else
-        echo -e "  ${GREEN}✓ [小红书外链] 正文无外部 URL 超链接（符合小红书零外链规范）${NC}"
+        echo -e "  ${GREEN}✓ [小红书外链·${xhs_label}] 无外部 URL 超链接${NC}"
     fi
+    done
 
     # 11. 微信公众平台推荐合规与防低创作度专项检测
     local wechat_scan_res
